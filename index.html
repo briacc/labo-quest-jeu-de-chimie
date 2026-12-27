@@ -152,7 +152,10 @@ canvas.graphe{width:100%;display:block;background:#fff;border-radius:10px;border
 .pas{display:flex;align-items:center;gap:4px}
 .pas button{background:var(--carreau);border-radius:10px;font-size:22px;font-weight:700;line-height:1}
 .pas .coef{min-width:34px;text-align:center;font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}
-.pas .esp{flex:1;font-size:20px;font-weight:650}
+.pas .esp{flex:1;min-width:0;font-size:20px;font-weight:650}
+.pas .esp small{display:block;font-weight:400;font-size:15px;line-height:1.3}
+.pas button.cinq{font-size:17px}
+@media (max-width:359px){.pas button.cinq{display:none}}
 .egal{text-align:center;font-size:24px;font-weight:800;line-height:1}
 .balances{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .balances>div{background:#fff;border-radius:10px;padding:6px;text-align:center;font-size:14.5px;border:2px solid var(--carreau)}
@@ -1290,17 +1293,12 @@ function glisser(racine, deposer) {
   });
   racine.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("div[data-zone]")) e.target.click(); });
 }
-/** Boutons − et + : un appui long accélère. */
-function repeter(racine, action) {
-  racine.addEventListener("click", e => { const b = e.target.closest("[data-pas]"); if (b && e.detail === 0) action(b.dataset.pas, Number(b.dataset.d)); });
-  racine.addEventListener("pointerdown", e => {
-    const b = e.target.closest("[data-pas]"); if (!b || e.button) return;
-    const c = b.dataset.pas, d = Number(b.dataset.d); let h; action(c, d);
-    const go = () => { action(c, d); h = setTimeout(go, 110); }; h = setTimeout(go, 450);
-    const stop = () => { clearTimeout(h); ["pointerup", "pointercancel"].forEach(x => window.removeEventListener(x, stop)); }; ["pointerup", "pointercancel"].forEach(x => window.addEventListener(x, stop));
-  });
+/** Boutons −, + et +5 : un appui complet = un seul changement. Aucune répétition automatique :
+    la ligne est redessinée à chaque appui, un relâchement perdu ferait défiler les valeurs sans fin. */
+function compter(racine, action) {
+  racine.addEventListener("click", e => { const b = e.target.closest("[data-pas]"); if (!b) return; const { pas, d } = b.dataset; action(pas, Number(d)); racine.querySelector(`[data-pas="${pas}"][data-d="${d}"]`)?.focus({ preventScroll: true }); });
 }
-const pasAPas = (cle, val, etiq) => `<button data-pas="${cle}" data-d="-1" aria-label="Moins : ${etiq}">−</button><span class="coef">${val}</span><button data-pas="${cle}" data-d="1" aria-label="Plus : ${etiq}">+</button>`;
+const pasAPas = (cle, val, etiq, cinq = true) => `<button data-pas="${cle}" data-d="-1" aria-label="Moins : ${etiq}">−</button><span class="coef">${val}</span><button data-pas="${cle}" data-d="1" aria-label="Plus : ${etiq}">+</button>${cinq ? `<button class="cinq" data-pas="${cle}" data-d="5" aria-label="Plus cinq : ${etiq}">+5</button>` : ""}`;
 
 const Mecaniques = (() => {
   const { nombre, fr, net } = Outils, C = Chimie, D = Dessins;
@@ -1347,8 +1345,8 @@ const Mecaniques = (() => {
 
   function balance(t, el) {
     const n = Object.fromEntries(t.elements.map(e => [e, 0]));
-    const rendre = () => { const M = net(t.elements.reduce((s, e) => s + n[e] * C.MASSES[e], 0)); el.innerHTML = `<div class="pile-v"><div class="ecran" role="status"><div class="valeur">Masse d'une mole sur le plateau</div><div style="font-size:22px;font-weight:700">${nombre(M)} g/mol</div></div>${t.elements.map(e => `<div class="pas"><span class="esp">${e} <small style="font-weight:400">${C.ELEMENTS[e]}, ${C.MASSES[e].toFixed(1).replace(".", ",")} g/mol</small></span>${pasAPas(e, n[e], C.ELEMENTS[e])}</div>`).join("")}</div>`; };
-    repeter(el, (e, d) => { n[e] = Math.max(0, Math.min(30, n[e] + d)); rendre(); });
+    const rendre = () => { const M = net(t.elements.reduce((s, e) => s + n[e] * C.MASSES[e], 0)); el.innerHTML = `<div class="pile-v"><div class="ecran" role="status"><div class="valeur">Masse d'une mole sur le plateau</div><div style="font-size:22px;font-weight:700">${M.toFixed(1).replace(".", ",")} g/mol</div></div>${t.elements.map(e => `<div class="pas"><span class="esp">${e} <small>${C.ELEMENTS[e]}<br>${C.MASSES[e].toFixed(1).replace(".", ",")}\u00a0g/mol</small></span>${pasAPas(e, n[e], C.ELEMENTS[e])}</div>`).join("")}</div>`; };
+    compter(el, (e, d) => { n[e] = Math.max(0, Math.min(30, n[e] + d)); rendre(); });
     rendre();
     return { reponse: () => Object.values(n).some(x => x) ? n : null, manque: "Pose des atomes avec les boutons +." };
   }
@@ -1371,8 +1369,9 @@ const Mecaniques = (() => {
     let avant = 0;
     const flot = T => { if (!verse || !el.isConnected) return; const dt = Math.min(.05, (T - avant) / 1000 || 0); avant = T; n = Math.min(1.14, n + dt * .16); maj(); h = requestAnimationFrame(flot); };
     const stop = () => { verse = false; cancelAnimationFrame(h); };
+    ["pointerup", "pointercancel", "lostpointercapture", "touchend", "touchcancel"].forEach(x => el.addEventListener(x, stop));
     const bv = el.querySelector("[data-v]");
-    bv.addEventListener("pointerdown", () => { verse = true; avant = performance.now(); h = requestAnimationFrame(flot); ["pointerup", "pointercancel"].forEach(x => window.addEventListener(x, stop, { once: true })); });
+    bv.addEventListener("pointerdown", e => { stop(); try { bv.setPointerCapture(e.pointerId); } catch { /* sans capture, les autres signaux suffisent */ } verse = true; avant = performance.now(); h = requestAnimationFrame(flot); ["pointerup", "pointercancel", "blur"].forEach(x => window.addEventListener(x, stop, { once: true })); });
     bv.addEventListener("contextmenu", e => e.preventDefault());
     bv.addEventListener("click", e => { if (e.detail === 0) { n = Math.min(1.14, n + .04); maj(); } });
     el.querySelector("[data-g]").addEventListener("click", () => { n = Math.min(1.14, n + .01); maj(); });
@@ -1429,14 +1428,14 @@ const Mecaniques = (() => {
     const jauges = () => { if (!t.aide) return ""; const r = C.ecarts(c), ga = r.elements.reduce((s, x) => s + x.g, 0), da = r.elements.reduce((s, x) => s + x.d, 0), ja = r.elements.length > 0 && r.elements.every(x => x.g === x.d), jc = r.g === r.d && r.elements.length > 0; const penche = ja || !r.elements.length ? [1, 1] : ga === da ? [0, 1] : [ga, da]; return `<div class="balances" role="status"><div class="${ja ? "juste" : ""}">${D.balance(...penche)}Atomes<br>${r.elements.map(x => `<span class="pastille ${x.g === x.d ? "juste" : ""}">${x.e} ${x.g} | ${x.d}</span>`).join("")}</div><div class="${jc ? "juste" : ""}">${D.balance(r.g, r.d)}Charges<br><span class="pastille ${jc ? "juste" : ""}">${D.charge(r.g)} | ${D.charge(r.d)}</span></div></div>`; };
     const rendre = () => { el.innerHTML = `<div class="pile-v">${jauges()}${cote("g", t.bilan ? "Réactifs (à gauche)" : "Côté gauche")}<div class="egal">${t.bilan ? "↓" : "="}</div>${cote("d", t.bilan ? "Produits (à droite)" : "Côté droit")}<div class="tuiles">${t.tuiles.map(f => tuile(f, f)).join("")}</div></div>`; };
     glisser(el, (f, k) => { if (!f || !c[k]) return; const x = c[k].find(x => x[1] === f); if (x) x[0]++; else c[k].push([1, f]); rendre(); });
-    repeter(el, (cle, d) => { const k = cle[0], i = Number(cle.slice(1)), x = c[k][i]; if (!x) return; x[0] = Math.min(20, x[0] + d); if (x[0] < 1) { if (fixes.includes(x[1])) x[0] = 1; else c[k].splice(i, 1); } rendre(); });
+    compter(el, (cle, d) => { const k = cle[0], i = Number(cle.slice(1)), x = c[k][i]; if (!x) return; x[0] = Math.min(20, x[0] + d); if (x[0] < 1) { if (fixes.includes(x[1])) x[0] = 1; else c[k].splice(i, 1); } rendre(); });
     rendre();
     return { reponse: () => c.g.length && c.d.length ? c : null, manque: "Place des espèces des deux côtés : touche une étiquette, puis un côté." };
   }
   function multi(t, el) {
     const k = { k1: 1, k2: 1 };
-    const rendre = () => { const a = k.k1 * t.n1, b = k.k2 * t.n2; el.innerHTML = `<div class="pile-v">${[["k1", t.demi1], ["k2", t.demi2]].map(([c, d]) => `<div class="cote"><span style="font-weight:650">${d}</span><div class="pas"><span class="esp">multipliée par</span>${pasAPas(c, k[c], "coefficient")}</div></div>`).join("")}<div class="balances" style="grid-template-columns:1fr"><div class="${a === b ? "juste" : ""}" role="status">${D.balance(a, b)}Électrons : ${a} captés, ${b} donnés</div></div></div>`; };
-    repeter(el, (c, d) => { k[c] = Math.max(1, Math.min(12, k[c] + d)); rendre(); });
+    const rendre = () => { const a = k.k1 * t.n1, b = k.k2 * t.n2; el.innerHTML = `<div class="pile-v">${[["k1", t.demi1], ["k2", t.demi2]].map(([c, d]) => `<div class="cote"><span style="font-weight:650">${d}</span><div class="pas"><span class="esp">multipliée par</span>${pasAPas(c, k[c], "coefficient", false)}</div></div>`).join("")}<div class="balances" style="grid-template-columns:1fr"><div class="${a === b ? "juste" : ""}" role="status">${D.balance(a, b)}Électrons : ${a} captés, ${b} donnés</div></div></div>`; };
+    compter(el, (c, d) => { k[c] = Math.max(1, Math.min(12, k[c] + d)); rendre(); });
     rendre();
     return { reponse: () => k, manque: "" };
   }

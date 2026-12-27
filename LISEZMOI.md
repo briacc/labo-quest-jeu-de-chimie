@@ -63,3 +63,4 @@ En ligne de commande, avec Node.js :
 
 - `node tests/noyau.js` : le même banc de tests, sans navigateur.
 - `M=6 W=390 node tests/parcours.js` : un robot joue l'étage 7 à 390 px de large (Playwright requis). `M` liste les étages, numérotés de 0 à 6 ; `PART=fin` teste le boss final, la révision et les réglages.
+- `node tests/appui.js` : boutons − et +, au doigt, à la souris et au clavier.
